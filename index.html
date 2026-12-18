@@ -216,6 +216,10 @@ body.escenario main{max-width:1200px;padding-top:14px}
 .escena .dentro.chico .persona{font-size:clamp(16px,1.4vw,20px)}
 .escena .resto li{font-size:20px}
 .escena .escalon .quien span{font-size:19px}
+/* Botones visibles bajo el contador y votación a mano */
+.escena-acciones{margin-top:12px;gap:10px;flex-wrap:wrap}
+.escena-panel details.mano{margin-top:14px}
+.escena-panel details.mano .chips{justify-content:center}
 
 </style>
 </head>
@@ -2842,6 +2846,7 @@ window.Posada = (() => {
   const P = Posada, {$, esc} = P, ID = 'reposteo';
   const inicial = () => ({fase: 'armar', videos: {}, max: 5, mazo: [], i: 0, revelado: false, aciertos: [], puntos: {}, log: [], sumado: false, elegida: null});
   const st = () => P.estado(ID, inicial);
+  let manoQuien = null, manoAbierto = false, manoUsado = false; // votación a mano (plan B)
   let videoFin = false, videoAvisa = false, cuentaAtras = null; // estado del video en el modo con celulares
 
   const sacarLinks = t => [...new Set((String(t).match(/https?:\/\/[^\s<>"']+/gi) || []).map(u => u.replace(/[).,;!?]+$/, '')))].filter(u => /^https:\/\//i.test(u) && u.length < 500);
@@ -2861,6 +2866,8 @@ window.Posada = (() => {
   function render(app) {
     const s = st(); appRef = app;
     if (s.sala && Sala.estado() === 'apagada' && Sala.funciona()) abrirSala();
+    // Si quedó una partida con celulares a medias y nadie conectada, volvemos a la sala de espera
+    if (s.sala && s.fase === 'jugar' && !s.mano && !(s.jugando || []).length) { s.fase = 'lobby'; s.votos = {}; P.guardar(); }
     document.body.classList.toggle('escenario', !!s.sala && ['lobby', 'jugar', 'final'].includes(s.fase));
     if (s.fase === 'lobby') return lobby(app);
     if (s.fase === 'jugar') return s.sala ? escena(app) : jugar(app);
@@ -2993,7 +3000,7 @@ window.Posada = (() => {
   /* Regresa a preparar el juego: borra avance y puntos, conserva los videos */
   function reiniciar(app) {
     const s = st();
-    Object.assign(s, {fase: 'armar', mazo: [], i: 0, revelado: false, adivino: null, aciertos: [], votos: {}, puntos: {}, log: [], sumado: false, aplicado: false, vista: null, jugando: []});
+    Object.assign(s, {fase: 'armar', mazo: [], i: 0, revelado: false, adivino: null, aciertos: [], votos: {}, puntos: {}, log: [], sumado: false, aplicado: false, vista: null, jugando: [], mano: false});
     P.guardar(); render(app); scrollTo({top: 0});
   }
 
@@ -3053,7 +3060,7 @@ window.Posada = (() => {
     const s = st(), c = s.mazo[s.i];
     if (!saltar) sumarRonda(s);
     s.i++; s.revelado = false; s.adivino = null; s.aciertos = []; s.votos = {}; s.aplicado = false; s.vista = null;
-    videoFin = false; videoAvisa = false; clearTimeout(cuentaAtras); cuentaAtras = null;
+    videoFin = false; videoAvisa = false; manoQuien = null; manoUsado = false; clearTimeout(cuentaAtras); cuentaAtras = null;
     P.guardar(); render(app); scrollTo({top: 0});
   }
 
@@ -3102,9 +3109,10 @@ window.Posada = (() => {
           </div>
         </div>
         <button id="l-ya" class="acc wide grande-btn">¡Listo, empezar!</button>
-        <p class="hint center"><a href="#" id="l-volver">← Volver a preparar</a></p>
+        <p class="hint center"><a href="#" id="l-mano">¿No se pueden conectar? Empezar y votar a mano</a> · <a href="#" id="l-volver">← Volver a preparar</a></p>
       </div>`;
-    $('l-ya').onclick = () => empezar(app);
+    $('l-ya').onclick = () => { s.mano = false; empezar(app); };
+    $('l-mano').onclick = e => { e.preventDefault(); s.mano = true; empezar(app); };
     $('l-volver').onclick = e => { e.preventDefault(); s.fase = 'armar'; P.guardar(); render(app); };
     pintaLobby(); difundir();
   }
@@ -3164,10 +3172,26 @@ window.Posada = (() => {
     const listo = quien.length > 0 && !faltan.length;
     const esperaVideo = listo && videoAvisa && !videoFin;
     $('e-panel').innerHTML = `
-      <div class="contador ${listo ? 'listo' : ''}">${listo ? '¡Ya votaron todas!' : `Faltan <b>${faltan.length}</b> voto${faltan.length === 1 ? '' : 's'}`}</div>
+      <div class="contador ${listo ? 'listo' : ''}">${!quien.length ? 'Sin celulares' : listo ? '¡Ya votaron todas!' : `Faltan <b>${faltan.length}</b> voto${faltan.length === 1 ? '' : 's'}`}</div>
       <div class="dentro chico">${quien.map(id => `<span class="persona ${votos[id] ? 'si' : ''}">${avatar(P.nombre(id))}${esc(P.nombre(id))}</span>`).join('')}</div>
-      <p class="hint center">${esperaVideo ? 'Cerramos la votación cuando termine el video…' : listo ? '' : 'Voten en su celular · pueden cambiar su voto hasta que se cierre'}</p>`;
-    if (listo && (!videoAvisa || videoFin)) {
+      <p class="hint center">${!quien.length ? 'Usa “Votar a mano” y luego “Revelar quién fue”.' : esperaVideo ? 'Cerramos la votación cuando termine el video…' : listo ? '' : 'Voten en su celular · pueden cambiar su voto hasta que se cierre'}</p>
+      <div class="row center-row escena-acciones"><button id="p-revelar" class="acc">Revelar quién fue</button><button id="p-saltar" class="ghost">Saltar video</button></div>
+      <details class="mano" id="p-mano" ${manoAbierto ? 'open' : ''}><summary class="hint">Votar a mano (si algún celular falla)</summary>
+        <p class="hint">${manoQuien ? `¿Por quién vota <b>${esc(P.nombre(manoQuien))}</b>?` : '1. ¿Quién vota?'}</p>
+        <div class="chips nombres">${manoQuien
+          ? P.jugadoras().filter(j => j.id !== manoQuien).map(j => `<button class="chip" data-mv="${esc(j.id)}" aria-pressed="${votos[manoQuien] === j.id}">${esc(j.nombre)}</button>`).join('') + `<button class="chip" data-mv="">← Otra</button>`
+          : P.jugadoras().map(j => `<button class="chip" data-mq="${esc(j.id)}">${esc(j.nombre)}${votos[j.id] ? ' ✓' : ''}</button>`).join('')}</div>
+      </details>`;
+    $('p-revelar').onclick = () => revelar(appRef);
+    $('p-saltar').onclick = () => siguiente(appRef, true);
+    $('p-mano').ontoggle = () => { manoAbierto = $('p-mano').open; };
+    $('e-panel').querySelectorAll('[data-mq]').forEach(b => b.onclick = () => { manoQuien = b.dataset.mq; panel(appRef); });
+    $('e-panel').querySelectorAll('[data-mv]').forEach(b => b.onclick = () => {
+      const t = st(), v = b.dataset.mv;
+      if (v) { t.votos = {...(t.votos || {}), [manoQuien]: v}; if (!(t.jugando || []).includes(manoQuien)) t.jugando = [...(t.jugando || []), manoQuien]; manoUsado = true; P.guardar(); difundir(); }
+      manoQuien = null; panel(appRef);
+    });
+    if (listo && (!videoAvisa || videoFin) && !s.mano && !manoAbierto && !manoUsado) {
       if (!cuentaAtras) cuentaAtras = setTimeout(() => { cuentaAtras = null; const t = st(); if (t.fase === 'jugar' && !t.revelado) revelar(appRef); }, videoAvisa ? 1200 : 3000);
     } else if (cuentaAtras) { clearTimeout(cuentaAtras); cuentaAtras = null; }
   }
