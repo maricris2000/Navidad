@@ -3179,7 +3179,7 @@ window.Posada = (() => {
       <details class="mano" id="p-mano" ${manoAbierto ? 'open' : ''}><summary class="hint">Votar a mano (si algún celular falla)</summary>
         <p class="hint">${manoQuien ? `¿Por quién vota <b>${esc(P.nombre(manoQuien))}</b>?` : '1. ¿Quién vota?'}</p>
         <div class="chips nombres">${manoQuien
-          ? P.jugadoras().filter(j => j.id !== manoQuien).map(j => `<button class="chip" data-mv="${esc(j.id)}" aria-pressed="${votos[manoQuien] === j.id}">${esc(j.nombre)}</button>`).join('') + `<button class="chip" data-mv="">← Otra</button>`
+          ? P.jugadoras().map(j => `<button class="chip" data-mv="${esc(j.id)}" aria-pressed="${votos[manoQuien] === j.id}">${esc(j.nombre)}</button>`).join('') + `<button class="chip" data-mv="">← Otra</button>`
           : P.jugadoras().map(j => `<button class="chip" data-mq="${esc(j.id)}">${esc(j.nombre)}${votos[j.id] ? ' ✓' : ''}</button>`).join('')}</div>
       </details>`;
     $('p-revelar').onclick = () => revelar(appRef);
@@ -3195,12 +3195,18 @@ window.Posada = (() => {
       if (!cuentaAtras) cuentaAtras = setTimeout(() => { cuentaAtras = null; const t = st(); if (t.fase === 'jugar' && !t.revelado) revelar(appRef); }, videoAvisa ? 1200 : 3000);
     } else if (cuentaAtras) { clearTimeout(cuentaAtras); cuentaAtras = null; }
   }
+  /* Pide al reproductor de TikTok que suene (empieza en silencio por el autoplay) */
+  function sonido(f) {
+    const m = (x, v) => f.contentWindow && f.contentWindow.postMessage({type: x, value: v, 'x-tiktok-player': true}, '*');
+    m('unMute'); m('play'); setTimeout(() => m('unMute'), 600);
+  }
   /* El reproductor de TikTok avisa cuando está listo y cuando termina */
   addEventListener('message', ev => {
     const f = $('e-video'); if (!f || ev.source !== f.contentWindow) return;
     let d = ev.data; if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { return; } }
     if (!d || !d['x-tiktok-player']) return;
     if (d.type === 'onPlayerReady' || d.type === 'onStateChange') videoAvisa = true;
+    if (d.type === 'onPlayerReady') sonido(f);
     if (d.type === 'onStateChange' && d.value === 0) { videoFin = true; panel(appRef); }
   });
 
@@ -3258,7 +3264,7 @@ window.Posada = (() => {
   }
   function alMsgSala(c, d) {
     const s = st(), x = Sala.conexiones().find(y => y.c === c), yo = x && x.yo;
-    if (d.t === 'voto' && yo && s.fase === 'jugar' && !s.revelado && d.i === s.i && P.jugadoras().some(j => j.id === d.a) && d.a !== yo) {
+    if (d.t === 'voto' && yo && s.fase === 'jugar' && !s.revelado && d.i === s.i && P.jugadoras().some(j => j.id === d.a)) {
       s.votos = s.votos || {}; s.votos[yo] = d.a; P.guardar();
     }
     if (d.t === 'soy' && s.fase === 'jugar' && d.id && P.jugadoras().some(j => j.id === d.id) && !(s.jugando || []).includes(d.id)) { s.jugando = [...(s.jugando || []), d.id]; P.guardar(); }
@@ -3331,8 +3337,8 @@ window.Posada = (() => {
         <div class="chips nombres">${est.jugadoras.map(j => `<button class="chip" data-yo="${esc(j.id)}">${esc(j.nombre)}</button>`).join('')}</div></div>`;
       else if (est.fase === 'espera') h = `<div class="card center"><h2>¡Lista, ${esc(nom(yo))}!</h2><p>Esperando a que empiece el juego…</p></div>`;
       else if (est.fase === 'votar') h = `<div class="card center"><p class="hint">Video ${est.i + 1} de ${est.total}</p><h2>¿Quién lo reposteó?</h2>
-        <div class="chips nombres">${est.jugadoras.filter(j => j.id !== yo).map(j => `<button class="chip" data-v="${esc(j.id)}" aria-pressed="${est.voto === j.id}">${esc(j.nombre)}</button>`).join('')}</div>
-        <p class="hint">${est.voto ? `Votaste por <b>${esc(nom(est.voto))}</b>. Puedes cambiarlo hasta que revelen.` : 'Si el video es tuyo, vota por otra para despistar 😉'}</p></div>`;
+        <div class="chips nombres">${est.jugadoras.map(j => `<button class="chip" data-v="${esc(j.id)}" aria-pressed="${est.voto === j.id}">${esc(j.nombre)}</button>`).join('')}</div>
+        <p class="hint">${est.voto ? `Votaste por <b>${esc(nom(est.voto))}</b>. Puedes cambiarlo hasta que revelen.` : 'Toca un nombre. Puedes cambiarlo hasta que revelen.'}</p></div>`;
       else if (est.fase === 'revelado') h = `<div class="card center">${est.duena === yo
           ? `<div class="big">¡Era tuyo!</div><p>${est.nadie ? 'Nadie te descubrió: <b>+2</b> 🤫' : 'Te descubrieron 🙈'}</p>`
           : `<div class="big">${est.atino ? '¡Le atinaste!' : 'Nop 😅'}</div><p>Fue <b>${esc(est.duenaNombre)}</b>${est.atino ? ' · <b>+1</b>' : ''}</p>`}
